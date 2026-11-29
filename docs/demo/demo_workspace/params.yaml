@@ -1,0 +1,28 @@
+version: 1
+parameters:
+  - name: wing_length
+    value: 600
+    unit: mm
+    type: float
+    description: Half span, root to tip. Drives the STEP model.
+    tags: [geometry]
+    bindings:
+      openfoam: openfoam/paramfabricDict
+  - name: wing_span_mm
+    value: 2 * wing_length
+    unit: mm
+    type: float
+    description: Tip to tip span. Firmware reads this as WING_SPAN_MM in config.h.
+    tags: [geometry, firmware]
+  - name: mean_chord
+    value: 170
+    unit: mm
+    type: float
+    description: Average of the 220 mm root and 120 mm tip.
+    tags: [geometry]
+  - name: wing_area
+    value: wing_span_mm * mean_chord
+    unit: m**2
+    type: float
+    description: Reference area for lift and drag.
+    tags: [aero]

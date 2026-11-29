@@ -170,10 +170,20 @@ def _surface_mesh(gmsh: Any, volumes: list[int]) -> None:
     gmsh.option.setNumber("Mesh.Algorithm", 6)
     gmsh.option.setNumber("Mesh.SubdivisionAlgorithm", 0)
     gmsh.option.setNumber("Mesh.ElementOrder", 1)
+    # gmsh's quiet MeshAdapt retry can loop forever on a surface with a sharp cusp, so it's off.
+    # A failure raises instead, and the retry drops curvature sizing, which is what cusps break.
+    gmsh.option.setNumber("Mesh.AlgorithmSwitchOnFailure", 0)
     try:
-        gmsh.model.mesh.generate(2)
+        try:
+            gmsh.model.mesh.generate(2)
+        except Exception:  # noqa: BLE001 - gmsh raises bare Exception
+            gmsh.model.mesh.clear()
+            gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0)
+            gmsh.model.mesh.generate(2)
     except Exception as exc:  # noqa: BLE001 - gmsh raises bare Exception
         raise RegenerationError(f"display tessellation failed: {exc}") from exc
+    finally:
+        gmsh.option.setNumber("Mesh.AlgorithmSwitchOnFailure", 1)
 
 
 def _tessellate_volume(gmsh: Any, volume: int, body_id: str, name: str) -> Body:

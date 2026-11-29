@@ -24,8 +24,8 @@ The first run sets everything up and takes a few minutes.
 Or from a terminal on any OS:
 
 ```console
-git clone https://github.com/<Semedo2002>/Paramfabric.git
-cd paramfabric
+git clone https://github.com/Semedo2002/Paramfabric.git
+cd Paramfabric
 python -m venv .venv
 .venv\Scripts\activate            # Linux/macOS: source .venv/bin/activate
 pip install -e .

@@ -1,0 +1,51 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  Coarse box around the demo wing, sized from the parameter file.
+  Regenerate the values with: paramfabric build
+  Run it from the openfoam folder with: blockMesh
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      blockMeshDict;
+}
+
+#include "../paramfabricDict"
+
+scale   0.001;   // the parameter file is in mm
+
+L       $paramfabric.wing_length;
+yMax    #eval{ 1.5 * $L };
+x0      -600;
+x1      1200;
+z0      -400;
+z1      400;
+
+vertices
+(
+    ($x0 0     $z0)
+    ($x1 0     $z0)
+    ($x1 $yMax $z0)
+    ($x0 $yMax $z0)
+    ($x0 0     $z1)
+    ($x1 0     $z1)
+    ($x1 $yMax $z1)
+    ($x0 $yMax $z1)
+);
+
+blocks
+(
+    hex (0 1 2 3 4 5 6 7) (18 9 8) simpleGrading (1 1 1)
+);
+
+boundary
+(
+    inlet   { type patch; faces ((0 4 7 3)); }
+    outlet  { type patch; faces ((1 2 6 5)); }
+    sides
+    {
+        type patch;
+        faces ((0 1 5 4) (3 7 6 2) (0 3 2 1) (4 5 6 7));
+    }
+);

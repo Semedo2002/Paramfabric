@@ -137,19 +137,21 @@ def slice_plane(mesh: VolumeMesh, values: dict[str, np.ndarray], origin: np.ndar
 
 
 def streamlines(centres: np.ndarray, velocity: np.ndarray, seeds: np.ndarray, *, step: float, max_steps: int,
-                max_gap: float) -> list[list[float]]:
+                max_gap: float | np.ndarray) -> list[list[float]]:
     """RK2 integration through cell-centre velocities (inverse-distance, 4 neighbours).
 
     Lines stop when they leave the mesh - including entering a solid body,
-    where no cells exist - detected as no cell centre within `max_gap`.
+    where no cells exist - detected as no cell centre within `max_gap`. Pass an array for a gap per cell,
+    because one figure can't suit a graded mesh: lines die in the coarse far field.
     """
     tree = cKDTree(centres)
+    gap = np.asarray(max_gap, float)
 
     def sample(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         distances, neighbours = tree.query(points, k=4)
         weights = 1.0 / np.maximum(distances, 1e-12)
         weights /= weights.sum(axis=1, keepdims=True)
-        return np.einsum("pk,pkc->pc", weights, velocity[neighbours]), distances[:, 0] <= max_gap
+        return np.einsum("pk,pkc->pc", weights, velocity[neighbours]), distances[:, 0] <= (gap if gap.ndim == 0 else gap[neighbours[:, 0]])
 
     position=seeds.astype(float).copy()
     alive = np.ones(len(seeds), bool)

@@ -133,6 +133,42 @@ def _apply_sizing(gmsh: Any, options: MeshOptions, surfaces: list[int]) -> None:
         gmsh.model.mesh.field.setAsBackgroundMesh(minimum)
 
 
+SLIVER = 0.02  # surface triangles with gamma quality below this are flat slivers
+
+
+def _min_quality(gmsh: Any, surface: int) -> float:
+    qualities = [q for tags in gmsh.model.mesh.getElements(2, surface)[1] for q in gmsh.model.mesh.getElementQualities(tags, "gamma")]
+    return min(qualities) if qualities else 1.0
+
+
+def _mesh_surfaces(gmsh: Any) -> list[int]:
+    """Surface mesh that the volume mesher can always finish from. Returns the faces it had to remesh.
+
+    Two things used to hang meshing forever. On narrow faces, like the strips of a faceted airfoil,
+    Frontal-Delaunay leaves flat triangles, and 3D Delaunay then inserts and removes points without
+    end. Those faces get remeshed with MeshAdapt, which copes with them. And when Frontal-Delaunay
+    fails on a face, gmsh quietly retries with MeshAdapt, which can loop forever on a surface with a
+    sharp cusp. That retry is off, so a failure raises, and we retry without curvature sizing instead.
+    """
+    gmsh.option.setNumber("Mesh.AlgorithmSwitchOnFailure", 0)
+    try:
+        try:
+            gmsh.model.mesh.generate(2)
+        except Exception:  # noqa: BLE001 - gmsh raises bare Exception
+            gmsh.model.mesh.clear()
+            gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0)  # cusps make curvature sizing blow up
+            gmsh.model.mesh.generate(2)
+        slivers = [tag for _, tag in gmsh.model.getEntities(2) if _min_quality(gmsh, tag) < SLIVER]
+        if slivers:
+            for tag in slivers:
+                gmsh.model.mesh.setAlgorithm(2, tag, 1)
+            gmsh.model.mesh.clear()
+            gmsh.model.mesh.generate(2)
+        return slivers
+    finally:
+        gmsh.option.setNumber("Mesh.AlgorithmSwitchOnFailure", 1)
+
+
 def _generate(gmsh: Any, options: MeshOptions, dimension: int = 3) -> None:
     # options persist in the process-global gmsh session, so set every one explicitly
     gmsh.option.setNumber("Mesh.SubdivisionAlgorithm", 2 if options.element == "hex" else 0)
@@ -140,6 +176,7 @@ def _generate(gmsh: Any, options: MeshOptions, dimension: int = 3) -> None:
     gmsh.option.setNumber("Mesh.SecondOrderIncomplete", 1 if options.order == 2 else 0)
     gmsh.option.setNumber("Mesh.HighOrderOptimize", 0)
     try:
+        _mesh_surfaces(gmsh)
         gmsh.model.mesh.generate(dimension)
     except Exception as exc:  # noqa: BLE001 - gmsh raises bare Exception
         raise MeshingFailed(f"gmsh failed: {exc}") from exc
@@ -286,7 +323,7 @@ def _mesh_external_layers(cad_files, domain_low, domain_high, options: MeshOptio
         gmsh.option.setNumber("Mesh.SubdivisionAlgorithm", 0)
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
         try:
-            gmsh.model.mesh.generate(2)
+            _mesh_surfaces(gmsh)
         except Exception as exc:  # noqa: BLE001
             raise MeshingFailed(f"surface meshing failed: {exc}") from exc
         with tempfile.TemporaryDirectory() as scratch:

@@ -50,6 +50,7 @@ from paramfabric.geometry.samples import demo_bracket_step
 from paramfabric.geometry.scene import si_values, transformed_triangles
 from paramfabric.geometry.stl import write_stl
 from paramfabric.security.auth import Principal
+from paramfabric.server.fabric_file import FabricFileWatcher
 from paramfabric.server.tasks import TERMINAL, TaskQueue
 from paramfabric.server.workspace_sync import WorkspaceSyncError, upload_workspace
 from paramfabric.solvers import calculix, manager, openfoam
@@ -135,6 +136,7 @@ class WorkbenchContext:
     queue: TaskQueue
     root_for: Callable[[], Path] | None = None  # per-tenant workspace (multi-tenant servers)
     session_factory: Any = None  # for the durable task registry
+    fabric_file: Path | None = None  # params.yaml, watched by live sync
 
 
 class _TenantScoped:
@@ -784,6 +786,8 @@ def register_workbench_routes(app: FastAPI, context: WorkbenchContext) -> None:
     package_dir = Path(paramfabric.__file__).resolve().parent
     sync = SyncEngine(root, exclude=[package_dir])
     app.state.sync_engine = sync
+    # edits saved to params.yaml in an editor reach the running Studio through live sync
+    watcher = FabricFileWatcher(context.fabric_file, root / ".paramfabric") if context.fabric_file else None
     local_api = APIRouter(prefix="/api/local/sync", tags=["code sync"])
 
     def local() -> None:
@@ -836,12 +840,18 @@ def register_workbench_routes(app: FastAPI, context: WorkbenchContext) -> None:
     @local_api.post("/reconcile")
     def post_reconcile(session: Session = Depends(get_session)) -> dict[str, Any]:
         local()
+        file_pulled, file_error = [], None
+        if watcher is not None:
+            updated, file_pulled, file_error = watcher.check(context.current(session))
+            if updated is not None:
+                context.persist(session, updated, "fabric.reloaded_from_file", {"parameters": [item["parameter"] for item in file_pulled]})
         fabric, values = sync_inputs(session)
         result = sync.reconcile(fabric, values)
         if result["fabric"] is not None:
             save_pulled(session, result["fabric"], result["pulled"])
         return {
-            "pulled": result["pulled"],
+            "pulled": file_pulled + result["pulled"],
+            "file_error": file_error,
             "pushed": result["pushed"],
             "conflicts": [item["key"] for item in result["conflicts"]],
             "items": sync_status(session),

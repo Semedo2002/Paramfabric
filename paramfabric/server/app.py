@@ -583,6 +583,7 @@ def create_app(
             queue=queue_from_environment(workspace / ".paramfabric" / "tasks"),
             root_for=tenant_workspace,
             session_factory=session_factory,
+            fabric_file=source_path,
         ),
     )
 

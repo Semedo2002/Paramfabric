@@ -8,6 +8,7 @@ the workbench window with the token already injected: no sign-in prompt.
 from __future__ import annotations
 
 import argparse
+import multiprocessing
 import os
 import socket
 import sys
@@ -133,6 +134,7 @@ def launch(fabric_path: str | Path = "params.yaml", *, open_window: bool = True)
 
 
 def main(argv: list[str] | None = None) -> None:
+    multiprocessing.freeze_support()  # meshing runs in child processes, which a frozen app must allow
     root=workspace_root()
     if getattr(sys, "frozen", False):
         os.chdir(root)

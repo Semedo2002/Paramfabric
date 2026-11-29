@@ -1145,7 +1145,7 @@ def _collect(case: PreparedCase, state: dict[str, Any], warnings: list[str], con
     cell_size = float(np.cbrt(np.median(topology.volumes)))
     lines = post.streamlines(
         topology.cell_centres, cell_u, seeds, step=0.6 * cell_size,
-        max_steps=int(4 * span.max() / (0.6 * cell_size)), max_gap=2.5 * cell_size,
+        max_steps=int(4 * span.max() / (0.6 * cell_size)), max_gap=2.5 * np.cbrt(topology.volumes),
     )
 
     coefficients = read_force_coefficients(case_dir)
@@ -1517,6 +1517,7 @@ CHT_SLOW_CELLS = 100_000
 
 def solve_cht(state: dict[str, Any], options: dict[str, Any], context: Any) -> dict[str, Any]:
     """Studio pipeline: bodies (solid) inside the flow volume (fluid) -> chtMultiRegionSimpleFoam"""
+    from paramfabric.meshing import isolated
     from paramfabric.meshing.gmsh_mesher import mesh_cht
     from paramfabric.meshing.mesh import VolumeMesh, write_vtk_unstructured
     from paramfabric.solvers import native3d, post
@@ -1538,8 +1539,10 @@ def solve_cht(state: dict[str, Any], options: dict[str, Any], context: Any) -> d
         heaters = [([(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, float(low[2])], [0.0, 0.0, -1.0])]
     size = native3d.mesh_options(state, "cfd", physics).size
     context.log(f"CHT mesh: conforming fluid/solid regions, target size {size:.4g} m")
-    meshes = mesh_cht(native3d._cad_files(state), domain["bbox_min"], domain["bbox_max"],
-                      native3d.MeshOptions(size=size, min_size=size / 10, curvature=12), heater=heaters)
+    meshes = isolated.run(mesh_cht, native3d._cad_files(state), domain["bbox_min"], domain["bbox_max"],
+                      native3d.MeshOptions(size=size, min_size=size / 10, curvature=12), heater=heaters,
+                           time_limit=float(state["settings"].get("mesh_options", {}).get("time_limit", isolated.DEFAULT_TIME_LIMIT)),
+                           log=context.log, check=context.check)
     setup = ChtSetup(
         velocity=physics["inlet_velocity"], inlet_temperature=float(heat.get("inlet_temperature", 293.15)),
         heater_power=float(heat.get("heater_power", 50.0)), fluid=str(heat.get("fluid", "water")),

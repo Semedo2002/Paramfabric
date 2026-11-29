@@ -36,6 +36,7 @@ from paramfabric.meshing.gmsh_mesher import (
     mesh_internal,
     mesh_solid,
 )
+from paramfabric.meshing import isolated
 from paramfabric.meshing.mesh import VolumeMesh, write_vtk_unstructured
 from paramfabric.server.tasks import TaskContext, TaskCancelled
 from paramfabric.solvers import post
@@ -181,20 +182,23 @@ def _mesh(state: dict[str, Any], analysis: str, context: TaskContext) -> tuple[V
 
 def _generate_mesh(state: dict[str, Any], analysis: str, files: list[Path], options: MeshOptions, context: TaskContext) -> VolumeMesh:
     context.log(f"Meshing with gmsh: target size {options.size:.4g} m, order {options.order}, element {options.element}")
+    # in a child process, so a mesh that never finishes gets stopped instead of hanging the job
+    limit = float(state["settings"].get("mesh_options", {}).get("time_limit", isolated.DEFAULT_TIME_LIMIT))
+    limits = {"time_limit": limit, "log": context.log, "check": context.check}
     try:
         if analysis == "fea":
             named, _, _ = _structural_faces(state)
-            mesh = mesh_solid(files, options, named)
+            mesh = isolated.run(mesh_solid, files, options, named, **limits)
         elif state["settings"].get("solver_options", {}).get("domain") == "internal":
             conditions = state["settings"].get("boundary_conditions", [])
             inlets = [s for bc in conditions if bc.get("type") == "inlet" for s in _selectors(bc["selectors"])]
             outlets = [s for bc in conditions if bc.get("type") == "outlet" for s in _selectors(bc["selectors"])]
-            mesh = mesh_internal(files, options, inlets, outlets)
+            mesh = isolated.run(mesh_internal, files, options, inlets, outlets, **limits)
         else:
             domain = state["scene"].get("flow_domain")
             if not domain:
                 raise Native3DError("external CFD needs a flow volume; add one with the Flow Volume tool")
-            mesh = mesh_external(files, domain["bbox_min"], domain["bbox_max"], options, context.log)
+            mesh = isolated.run(mesh_external, files, domain["bbox_min"], domain["bbox_max"], options, **limits)
     except MeshTooLarge:
         raise
     except MeshingFailed as exc:
@@ -396,7 +400,7 @@ def _solve_flow(state: dict[str, Any], mesh: VolumeMesh, physics: dict[str, floa
     cell_size=float(np.cbrt(np.median(topology.volumes)))
     lines=post.streamlines(
         topology.cell_centres, result["cell"]["U"], seeds, step=0.6 * cell_size,
-        max_steps=int(4 * span.max() / (0.6 * cell_size)), max_gap=2.5 * cell_size,
+        max_steps=int(4 * span.max() / (0.6 * cell_size)), max_gap=2.5 * np.cbrt(topology.volumes),
     )
     summary = result["summary"]
     warnings = []

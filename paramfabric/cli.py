@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -337,6 +338,8 @@ def ci_check(
             raise typer.BadParameter(f"{option} must be one of {', '.join(sorted(allowed))}")
     report = run_ci_check(Path.cwd(), fabric, base, head, approvals=approvals, drift=drift, lock_path=lock, public_keys=public_key)
     markdown = report.markdown()
+    if hasattr(sys.stdout, "reconfigure"):  # the report has emoji, a redirected Windows console can't encode them
+        sys.stdout.reconfigure(errors="replace")
     if summary:
         summary.write_text(markdown, encoding="utf-8")
     if json_output:

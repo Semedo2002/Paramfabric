@@ -266,7 +266,14 @@ function scheduleEvaluate(delay = 90) {
   evaluateTimer = setTimeout(evaluateDraft, delay);
 }
 
+// Regenerating a curved part takes seconds, so a slider drag must not queue one request per tick:
+// one runs at a time and the newest values follow when it finishes.
+let evaluating = false;
+let evaluateAgain = false;
+
 async function evaluateDraft() {
+  if (evaluating) { evaluateAgain = true; return; }
+  evaluating = true;
   const sequence = ++evaluateSequence;
   try {
     const result = await api("/api/workbench/evaluate", { method: "POST", body: JSON.stringify(state.draft) });
@@ -283,11 +290,17 @@ async function evaluateDraft() {
     renderHud();
   } catch (error) {
     if (sequence === evaluateSequence) notify(`Evaluation failed: ${error.message}`, true);
+  } finally {
+    evaluating = false;
+    if (evaluateAgain) { evaluateAgain = false; evaluateDraft(); }
   }
 }
 
 async function commit(message = "Fabric saved") {
-  if (state.saving) return false;
+  if (state.saving) {
+    notify("Still saving. Try again in a moment.", true);
+    return false;
+  }
   state.saving = true;
   try {
     if (state.localMode) {
@@ -1174,7 +1187,8 @@ function renderMorphDock() {
     const row = document.createElement("div");
     row.className = "morph-row";
     row.dataset.name = name;
-    const value=resolved(name)?.value ?? Number(item.value);
+    // a typed value is already correct, the last evaluation may be out of date
+    const value = isFormula(item) ? resolved(name)?.value ?? Number(item.value) : Number(item.value);
     if (isFormula(item)) {
       row.innerHTML = `<label title="${escapeHtml(name)}">${escapeHtml(name)}</label><span class="num"><input type="number" value="${fmt(value)}" disabled><span class="unit">${escapeHtml(item.unit)}</span></span><span class="formula">= ${escapeHtml(item.value)} (driven by formula)</span>`;
     } else {
@@ -1931,10 +1945,12 @@ async function pollSync(force = false) {
         const index = state.draft.parameters.findIndex(item => item.name === name);
         if (index >= 0) state.draft.parameters[index] = clone(parameter(name, state.fabric));
       }
-      notify(`Synced from code: ${result.pulled.map(item => `${item.parameter} = ${fmt(item.value)} (${item.path}:${item.line})`).join(", ")}`);
+      notify(`${result.pulled.every(item => item.source === "file") ? `Applied from ${result.pulled[0].path}` : "Synced from code"}: ${result.pulled.map(item => `${item.parameter} = ${fmt(item.value)} (${item.path}:${item.line})`).join(", ")}`);
       scheduleEvaluate(0);
+      renderMorphDock();  // its number boxes and sliders still showed the old values
       if (state.selection?.kind === "parameter" && pulledNames.has(state.selection.name)) renderInspector();
     }
+    if (result.file_error) notify(result.file_error);
     if (result.pushed?.length) notify(`Wrote ${result.pushed.length} constant${result.pushed.length === 1 ? "" : "s"} to source: ${[...new Set(result.pushed.map(item => item.path))].join(", ")}`);
     renderSync();
     renderDiagnostics();

@@ -1,0 +1,23 @@
+# python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+build/
+dist/
+*.egg-info/
+*.spec
+
+# local state, never commit
+.paramfabric/
+var/
+*.db
+*.db-*
+.env
+
+# output of `paramfabric build` on the example
+generated/
+
+# outreach lists and drafts, never commit
+scripts/prospecting/
